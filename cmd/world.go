@@ -1,130 +1,120 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
-	"os"
 
+	"github.com/AutismUp/aumc_tools/internal/config"
+	"github.com/AutismUp/aumc_tools/internal/minecraft"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
-// createNewWorldCmd represents the create-new-world command
-var createNewWorldCmd = &cobra.Command{
-	Use:   "create-new-world",
-	Short: "Create a new Minecraft world",
-	Long: `Create a new world using Autism Up default configurations.
-Can create a single world by name or all worlds listed in the configuration file.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		name, err := cmd.Flags().GetString("name")
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error getting name flag: %v\n", err)
-			os.Exit(1)
-		}
-		fromConfig, err := cmd.Flags().GetBool("from-config")
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error getting from-config flag: %v\n", err)
-			os.Exit(1)
-		}
-		jargroup, err := cmd.Flags().GetString("jargroup")
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error getting jargroup flag: %v\n", err)
-			os.Exit(1)
-		}
-		version, err := cmd.Flags().GetString("version")
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error getting version flag: %v\n", err)
-			os.Exit(1)
-		}
-
-		if fromConfig {
-			fmt.Println("Creating worlds defined in the configuration file.")
-
-			// Get config values
-			configJargroup := viper.GetString("world_config.jargroup")
-			configVersion := viper.GetString("world_config.minecraft_version")
-			worldNames := viper.GetStringSlice("world_config.world_names")
-
-			if len(worldNames) == 0 {
-				fmt.Fprintln(os.Stderr, "No world names found in configuration")
-				os.Exit(1)
-			}
-
-			for _, world := range worldNames {
-				fmt.Printf("Creating world: %s\n", world)
-				// TODO: Implement world creation
-				fmt.Printf("  Jargroup: %s, Version: %s\n", configJargroup, configVersion)
-			}
-		} else {
-			if name == "" {
-				fmt.Fprintln(os.Stderr, "World name is required when not using --from-config")
-				os.Exit(1)
-			}
-
-			fmt.Printf("Creating individual world named: %s\n", name)
-			// TODO: Implement world creation
-			fmt.Printf("  Jargroup: %s, Version: %s\n", jargroup, version)
-		}
-
-		fmt.Println("World creation functionality not yet implemented")
-	},
+// worldManager is the part of minecraft.AuMc that the world commands use
+type worldManager interface {
+	CreateNewWorld(name, jargroup, version string) error
+	DeleteWorld(name string) error
+	GetWorldConfig() *config.WorldConfig
 }
 
-// deleteWorldCmd represents the delete-world command
-var deleteWorldCmd = &cobra.Command{
-	Use:   "delete-world",
-	Short: "Delete a Minecraft world",
-	Long: `Deletes a world using Autism Up configurations.
-Creates a backup before deletion. Can delete a single world by name or all worlds listed in the configuration file.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		name, err := cmd.Flags().GetString("name")
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error getting name flag: %v\n", err)
-			os.Exit(1)
-		}
-		fromConfig, err := cmd.Flags().GetBool("from-config")
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error getting from-config flag: %v\n", err)
-			os.Exit(1)
-		}
+func loadWorldManager() (worldManager, error) {
+	return loadApp()
+}
 
-		if fromConfig {
-			fmt.Println("Deleting all the worlds from the config file.")
+func newCreateNewWorldCmd(load func() (worldManager, error)) *cobra.Command {
+	var name, jargroup, version string
+	var fromConfig bool
 
-			worldNames := viper.GetStringSlice("world_config.world_names")
-			if len(worldNames) == 0 {
-				fmt.Fprintln(os.Stderr, "No world names found in configuration")
-				os.Exit(1)
+	cmd := &cobra.Command{
+		Use:   "create-new-world",
+		Short: "Create a new Minecraft world",
+		Long: `Create a new world using Autism Up default configurations.
+Can create a single world by name or all worlds listed in the configuration file.
+With --from-config, the jargroup and version also come from the configuration file.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			app, err := load()
+			if err != nil {
+				return err
 			}
 
-			for _, world := range worldNames {
-				fmt.Printf("Deleting world: %s\n", world)
-				// TODO: Implement world deletion
-			}
-		} else {
-			if name == "" {
-				fmt.Fprintln(os.Stderr, "World name is required when not using --from-config")
-				os.Exit(1)
+			names := []string{name}
+			if fromConfig {
+				worldConfig := app.GetWorldConfig()
+				names = worldConfig.WorldNames
+				jargroup = worldConfig.Jargroup
+				version = worldConfig.MinecraftVersion
 			}
 
-			fmt.Printf("Deleting world: %s\n", name)
-			// TODO: Implement world deletion
+			return forEachWorld(names, func(world string) error {
+				return app.CreateNewWorld(world, jargroup, version)
+			})
+		},
+	}
+
+	cmd.Flags().StringVarP(&name, "name", "n", "", "Name of the Minecraft server to create")
+	cmd.Flags().BoolVar(&fromConfig, "from-config", false, "Create all worlds listed in the configuration file")
+	cmd.Flags().StringVarP(&jargroup, "jargroup", "j", "", "Jargroup to use for the server")
+	cmd.Flags().StringVarP(&version, "version", "v", "", "Version of Minecraft that will be used")
+	cmd.MarkFlagsOneRequired("name", "from-config")
+	cmd.MarkFlagsMutuallyExclusive("name", "from-config")
+	return cmd
+}
+
+func newDeleteWorldCmd(load func() (worldManager, error)) *cobra.Command {
+	var name string
+	var fromConfig bool
+
+	cmd := &cobra.Command{
+		Use:   "delete-world",
+		Short: "Delete a Minecraft world",
+		Long: `Deletes a world using Autism Up configurations.
+Saves a backup to your home directory before deletion, and MSM asks you to confirm each world.
+Can delete a single world by name or all worlds listed in the configuration file.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			app, err := load()
+			if err != nil {
+				return err
+			}
+
+			names := []string{name}
+			if fromConfig {
+				names = app.GetWorldConfig().WorldNames
+			}
+
+			return forEachWorld(names, app.DeleteWorld)
+		},
+	}
+
+	cmd.Flags().StringVarP(&name, "name", "n", "", "Name of the Minecraft server to delete")
+	cmd.Flags().BoolVar(&fromConfig, "from-config", false, "Delete all worlds listed in the configuration file")
+	cmd.MarkFlagsOneRequired("name", "from-config")
+	cmd.MarkFlagsMutuallyExclusive("name", "from-config")
+	return cmd
+}
+
+// forEachWorld checks every name before running action on any of them. A world
+// that fails doesn't stop the rest; all failures are returned together.
+func forEachWorld(names []string, action func(world string) error) error {
+	if len(names) == 0 {
+		return errors.New("no world names found in configuration")
+	}
+	for _, world := range names {
+		if err := minecraft.ValidateWorldName(world); err != nil {
+			return err
 		}
+	}
 
-		fmt.Println("World deletion functionality not yet implemented")
-	},
+	var errs []error
+	for _, world := range names {
+		if err := action(world); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", world, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func init() {
-	rootCmd.AddCommand(createNewWorldCmd)
-	rootCmd.AddCommand(deleteWorldCmd)
-
-	// Add flags for create-new-world command
-	createNewWorldCmd.Flags().StringP("name", "n", "", "Name of the Minecraft server to create")
-	createNewWorldCmd.Flags().Bool("from-config", false, "Create all worlds listed in the configuration file")
-	createNewWorldCmd.Flags().StringP("jargroup", "j", "", "Jargroup to use for the server")
-	createNewWorldCmd.Flags().StringP("version", "v", "", "Version of Minecraft that will be used")
-
-	// Add flags for delete-world command
-	deleteWorldCmd.Flags().StringP("name", "n", "", "Name of the Minecraft server to delete")
-	deleteWorldCmd.Flags().Bool("from-config", false, "Delete all worlds listed in the configuration file")
+	rootCmd.AddCommand(newCreateNewWorldCmd(loadWorldManager))
+	rootCmd.AddCommand(newDeleteWorldCmd(loadWorldManager))
 }

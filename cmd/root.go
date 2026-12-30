@@ -1,10 +1,14 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"strings"
 
+	"github.com/AutismUp/aumc_tools/internal/minecraft"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
 )
 
@@ -17,6 +21,7 @@ var rootCmd = &cobra.Command{
 	Long: `AUMC is a CLI tool for managing Minecraft servers specifically for AU's configuration.
 The tool handles server creation, jar building, world management, and configuration 
 for Minecraft servers using MSM (Minecraft Server Manager).`,
+	SilenceUsage: true,
 }
 
 // Execute adds all child commands to the root command and sets flags appropriately.
@@ -30,9 +35,25 @@ func Execute() {
 
 func init() {
 	cobra.OnInitialize(initConfig)
+	rootCmd.SetGlobalNormalizationFunc(normalizeFlag)
 
 	// Global persistent flag for config file
 	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default is $AU_CONFIG_FILE or ./config.json)")
+}
+
+// normalizeFlag accepts underscores in flag names, because the Python version
+// spelled --from-config as --from_config.
+func normalizeFlag(_ *pflag.FlagSet, name string) pflag.NormalizedName {
+	return pflag.NormalizedName(strings.ReplaceAll(name, "_", "-"))
+}
+
+// loadApp creates the AuMc instance from the config file initConfig selected
+func loadApp() (*minecraft.AuMc, error) {
+	configPath := viper.ConfigFileUsed()
+	if configPath == "" {
+		return nil, errors.New("no config file found: set AU_CONFIG_FILE, use --config, or run 'aumc init'")
+	}
+	return minecraft.NewAuMc(configPath)
 }
 
 // initConfig reads in config file and ENV variables.
