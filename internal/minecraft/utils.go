@@ -1,10 +1,10 @@
 package minecraft
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
-	"strings"
 )
 
 // copyFile copies a file from src to dst
@@ -59,7 +59,30 @@ func dirExists(path string) bool {
 	return info.IsDir()
 }
 
-// replaceAll replaces all occurrences of old with new in the string s
-func replaceAll(s, old, new string) string {
-	return strings.ReplaceAll(s, old, new)
+// sameContent checks if two files have identical content
+func sameContent(a, b string) (bool, error) {
+	sumA, err := fileSHA256(a)
+	if err != nil {
+		return false, err
+	}
+	sumB, err := fileSHA256(b)
+	if err != nil {
+		return false, err
+	}
+	return sumA == sumB, nil
+}
+
+func fileSHA256(path string) (sum [sha256.Size]byte, err error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return sum, fmt.Errorf("failed to open file: %w", err)
+	}
+	defer func() { _ = file.Close() }()
+
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return sum, fmt.Errorf("failed to read %s: %w", path, err)
+	}
+	copy(sum[:], hash.Sum(nil))
+	return sum, nil
 }

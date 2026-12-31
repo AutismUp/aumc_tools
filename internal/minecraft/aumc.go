@@ -58,6 +58,10 @@ func (a *AuMc) GetOpUsernames() []string {
 
 // BuildNewJar cleans up previous jar build content and builds the desired version of Spigot
 func (a *AuMc) BuildNewJar() error {
+	if err := a.validateBuildConfig(); err != nil {
+		return err
+	}
+
 	buildConfig := &a.config.BuildConfig
 
 	// Step 1: Remove temporary directories
@@ -348,79 +352,103 @@ func (a *AuMc) DeleteWorld(name string) error {
 	return nil
 }
 
-// PublishNewJar commits the specified jar file to GitHub and creates a new jargroup in MSM
-func (a *AuMc) PublishNewJar() error {
+// msmDuplicateName is MSM's exit code when a jargroup already exists
+const msmDuplicateName = 71
+
+// PublishNewJar commits a jar file to GitHub and creates or updates its jargroup in MSM.
+// filename is the name of a file in the jars directory of jar_git_repo. If it is
+// empty, the Spigot jar for the configured Minecraft version is published.
+func (a *AuMc) PublishNewJar(filename string) error {
 	buildConfig := &a.config.BuildConfig
 
-	// Step 1: Build filename from Minecraft version
-	filename := fmt.Sprintf("spigot-%s.jar", buildConfig.MinecraftVersion)
-	jarPath := filepath.Join(buildConfig.JarGitRepo, "jars", filename)
+	// Step 1: Work out the jar and jargroup names
+	if filename == "" {
+		if buildConfig.MinecraftVersion == "" {
+			return fmt.Errorf("build_config.minecraft_version is required when no filename is given")
+		}
+		filename = fmt.Sprintf("spigot-%s.jar", buildConfig.MinecraftVersion)
+	}
+	jargroup, err := jargroupName(filename)
+	if err != nil {
+		return err
+	}
+	if err := a.validateMSMPath(); err != nil {
+		return err
+	}
+	if err := a.validateJarGitRepo(); err != nil {
+		return err
+	}
 
 	// Step 2: Check if jar file exists
+	repo := buildConfig.JarGitRepo
+	jarPath := filepath.Join(repo, "jars", filename)
 	if !fileExists(jarPath) {
-		return fmt.Errorf("the jar file is not in %s/jars. Did you build it?", buildConfig.JarGitRepo)
+		return fmt.Errorf("%s was not found in %s. Did you build it?", filename, filepath.Dir(jarPath))
 	}
 
-	// Step 3: Commit and push to GitHub
-	fmt.Println("Committing new jar to GitHub...")
-
-	// Save current directory and change to git repo directory
-	originalDir, err := os.Getwd()
-	if err != nil {
-		return fmt.Errorf("failed to get current directory: %w", err)
-	}
-	defer func() {
-		if err := os.Chdir(originalDir); err != nil {
-			fmt.Printf("Warning: failed to restore original directory: %v\n", err)
-		}
-	}()
-
-	if err := os.Chdir(buildConfig.JarGitRepo); err != nil {
-		return fmt.Errorf("failed to change to git repo directory: %w", err)
-	}
-
-	// Git add
-	if err := a.run("git", "add", "-A"); err != nil {
+	// Step 3: Commit and push only this jar to GitHub
+	fmt.Printf("Committing %s to GitHub...\n", filename)
+	repoFile := "jars/" + filename
+	if err := a.run("git", "-C", repo, "add", "--", repoFile); err != nil {
 		return fmt.Errorf("git add failed: %w", err)
 	}
 
-	// Git commit
-	if err := a.run("git", "commit", "-m", "New Minecraft jar added via script"); err != nil {
-		// Check if there's nothing to commit
-		fmt.Printf("Warning: git commit failed (possibly nothing to commit): %v\n", err)
+	// git diff --quiet fails when there is something to commit
+	if err := a.run("git", "-C", repo, "diff", "--cached", "--quiet", "--", repoFile); err != nil {
+		if err := a.run("git", "-C", repo, "commit", "-m", "New Minecraft jar added via script", "--", repoFile); err != nil {
+			return fmt.Errorf("git commit failed: %w", err)
+		}
+	} else {
+		fmt.Println("The jar is already committed")
 	}
 
-	// Git push
-	if err := a.run("git", "push", "origin", "master"); err != nil {
+	if err := a.run("git", "-C", repo, "push", "origin", "master"); err != nil {
 		return fmt.Errorf("git push failed: %w", err)
 	}
+	fmt.Println("Jar pushed to GitHub")
 
-	fmt.Println("New jar committed to GitHub")
-
-	// Step 4: Create jargroup name and URL
-	// Convert "spigot-1.20.1.jar" -> "1_20_1"
-	// Remove "spigot-" prefix, remove ".jar" suffix, replace "." and "-" with "_"
-	jargroupName := buildConfig.MinecraftVersion
-	jargroupName = filepath.Base(jargroupName) // Remove any path components
-	jargroupName = replaceAll(jargroupName, ".", "_")
-	jargroupName = replaceAll(jargroupName, "-", "_")
-
+	// Step 4: Create the MSM jargroup, or reuse it when republishing a version
 	jargroupURL := fmt.Sprintf("https://github.com/thehatchcloud/minecraft_jars/raw/master/jars/%s", filename)
-
-	// Step 5: Create MSM jargroup
-	fmt.Println("Adding the new jargroup...")
-	if err := a.run("sudo", "msm", "jargroup", "create", jargroupName, jargroupURL); err != nil {
-		return fmt.Errorf("failed to create jargroup: %w", err)
+	fmt.Printf("Adding jargroup %s...\n", jargroup)
+	if err := a.run("sudo", "msm", "jargroup", "create", jargroup, jargroupURL); err != nil {
+		var exit interface{ ExitCode() int }
+		if !errors.As(err, &exit) || exit.ExitCode() != msmDuplicateName {
+			return fmt.Errorf("failed to create jargroup: %w", err)
+		}
+		fmt.Printf("Updating the existing jargroup %s\n", jargroup)
 	}
 
-	// Step 6: Download the latest jar
-	if err := a.run("sudo", "msm", "jargroup", "getlatest", jargroupName); err != nil {
+	// Step 5: Download the jar. MSM exits with status 0 even when the download
+	// fails, so compare what it saved with the jar that was published.
+	if err := a.run("sudo", "msm", "jargroup", "getlatest", jargroup); err != nil {
 		return fmt.Errorf("failed to get latest jargroup: %w", err)
 	}
+	if err := checkLatestJar(filepath.Join(a.config.MSMPath, "jars", jargroup), jarPath); err != nil {
+		return fmt.Errorf("%s was pushed to GitHub, but jargroup %s is not using it: %w", filename, jargroup, err)
+	}
 
-	fmt.Println("Adding the latest jar is complete!")
-	fmt.Printf("New jargroup name is %s\n", jargroupName)
+	fmt.Printf("Adding the jar is complete! The jargroup name is %s\n", jargroup)
+	return nil
+}
 
+// checkLatestJar checks that the newest jar in an MSM jargroup is identical to want.
+// MSM starts each jar's name with its download time, so the newest sorts last.
+func checkLatestJar(jargroupDir, want string) error {
+	jars, err := filepath.Glob(filepath.Join(jargroupDir, "[0-9][0-9][0-9][0-9]-*.jar"))
+	if err != nil {
+		return fmt.Errorf("failed to list downloaded jars: %w", err)
+	}
+	if len(jars) == 0 {
+		return fmt.Errorf("no downloaded jar was found in %s", jargroupDir)
+	}
+	latest := slices.Max(jars)
+	same, err := sameContent(latest, want)
+	if err != nil {
+		return err
+	}
+	if !same {
+		return fmt.Errorf("%s has different content; GitHub can take a few minutes to serve a new version, so try again shortly", latest)
+	}
 	return nil
 }
 
