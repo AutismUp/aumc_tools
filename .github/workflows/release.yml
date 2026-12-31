@@ -1,0 +1,48 @@
+name: Release
+
+# Push a tag such as v1.0.0 to publish a release with binaries for all platforms.
+# A tag with a suffix, such as v1.0.0-rc.1, becomes a pre-release.
+on:
+  push:
+    tags: [ 'v[0-9]*' ]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and Publish
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    # The newest Go, so that binaries include current security fixes
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version: stable
+
+    - name: Run tests
+      run: make test
+
+    - name: Build all platforms
+      run: make build-all VERSION="$GITHUB_REF_NAME"
+
+    - name: Check the version
+      run: ./bin/aumc-linux-amd64 --version | grep -F "$GITHUB_REF_NAME"
+
+    - name: Create checksums
+      run: cd bin && sha256sum aumc-* > checksums.txt
+
+    - name: Publish release
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        prerelease=()
+        if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+          prerelease=(--prerelease)
+        fi
+        gh release create "$GITHUB_REF_NAME" bin/aumc-* bin/checksums.txt \
+          --verify-tag --generate-notes "${prerelease[@]}"
