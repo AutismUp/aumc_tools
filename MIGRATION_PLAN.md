@@ -4,13 +4,19 @@
 Working branch: `python-to-go`
 
 ## Recent Updates
+**December 31, 2026**: Completed Phase 4, Step 4.3 - Jar Commands (real BuildTools run still to do)
+- `build-new-jar` and `publish-new-jar` now call the business logic
+- `publish-new-jar --filename` chooses the jar and names the jargroup after it; the default is the configured version
+- Publishing commits only that jar, stops if the commit fails, and can be repeated for the same version
+- MSM exits 0 when a download fails, so the downloaded jar is compared with the published one
+- Build cleanup refuses settings that would delete anything outside the build directory
+
 **December 30, 2026**: Completed Phase 4, Step 4.4 - World Commands (Docker/Vagrant test still to do)
 - `create-new-world` and `delete-world` now call the business logic and exit non-zero on failure
 - Fixed `DeleteWorld()`: MSM exits 0 when a backup fails or its deletion prompt is declined, so each step is now confirmed on disk before archives are removed
 - World names are validated with MSM's own rules before any command runs
 - External commands go through a replaceable runner, so tests need no MSM, git or sudo
 - `--from_config` (the Python spelling) is accepted as well as `--from-config`
-- `build-new-jar` and `publish-new-jar` return an error until Step 4.3
 
 **December 30, 2025 3**: Completed Phase 3, Step 3.5 - Jar Publishing
 - Implemented `PublishNewJar()` method in `internal/minecraft/aumc.go`
@@ -125,7 +131,7 @@ Bottom-up conversion with incremental testing. Each phase should be completed an
 - [x] Port `publish_new_jar()` method
 - [x] Git operations (add, commit, push)
 - [x] MSM jargroup creation
-- [ ] Test: Mock git operations
+- [x] Test: Mock git operations
 
 ### Step 3.6: World Restoration (Optional)
 - [ ] Port `restore_world(world_name, restore_to_date)` method
@@ -148,10 +154,11 @@ Bottom-up conversion with incremental testing. Each phase should be completed an
 - [ ] Implement `aumc reload-config` - reload from file
 - [ ] Test: Verify config display and reload
 
-### Step 4.3: Jar Commands
-- [ ] Implement `aumc build-new-jar` - build Spigot jar
-- [ ] Implement `aumc publish-new-jar --filename <name>` - publish to GitHub
-- [ ] Test: Build command execution (may need mock mode)
+### Step 4.3: Jar Commands ✅
+- [x] Implement `aumc build-new-jar` - build Spigot jar
+- [x] Implement `aumc publish-new-jar --filename <name>` - publish to GitHub
+- [x] Test: Build command execution with mocked BuildTools
+- [ ] Test: Build with the real BuildTools
 
 ### Step 4.4: World Commands ✅
 - [x] Implement `aumc create-new-world --name <name> --jargroup <group> --version <ver>`
