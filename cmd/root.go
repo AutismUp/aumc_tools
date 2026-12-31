@@ -6,10 +6,10 @@ import (
 	"os"
 	"strings"
 
+	"github.com/AutismUp/aumc_tools/internal/config"
 	"github.com/AutismUp/aumc_tools/internal/minecraft"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
-	"github.com/spf13/viper"
 )
 
 var cfgFile string
@@ -34,7 +34,8 @@ func Execute() {
 }
 
 func init() {
-	cobra.OnInitialize(initConfig)
+	// Cobra's Print functions write to stderr unless an output is set
+	rootCmd.SetOut(os.Stdout)
 	rootCmd.SetGlobalNormalizationFunc(normalizeFlag)
 
 	// Global persistent flag for config file
@@ -47,41 +48,53 @@ func normalizeFlag(_ *pflag.FlagSet, name string) pflag.NormalizedName {
 	return pflag.NormalizedName(strings.ReplaceAll(name, "_", "-"))
 }
 
-// loadApp creates the AuMc instance from the config file initConfig selected
+// loadApp creates the AuMc instance that a command works with
 func loadApp() (*minecraft.AuMc, error) {
-	configPath := viper.ConfigFileUsed()
-	if configPath == "" {
-		return nil, errors.New("no config file found: set AU_CONFIG_FILE, use --config, or run 'aumc init'")
+	cfg, _, err := loadConfig()
+	if err != nil {
+		return nil, err
 	}
-	return minecraft.NewAuMc(configPath)
+	return minecraft.NewAuMc(cfg), nil
 }
 
-// initConfig reads in config file and ENV variables.
-func initConfig() {
+// loadConfig loads the config file and reports on stderr which one is used.
+// Without a config file it returns the built-in defaults and an empty path.
+func loadConfig() (cfg *config.Config, path string, err error) {
+	path, err = findConfigFile()
+	if err != nil {
+		return nil, "", err
+	}
+	if path == "" {
+		fmt.Fprintln(os.Stderr, "No config file found, using built-in defaults. Run 'aumc init' to create one.")
+		return config.Default(), "", nil
+	}
+
+	cfg, warnings, err := config.LoadFromPath(path)
+	if err != nil {
+		return nil, "", err
+	}
+	fmt.Fprintln(os.Stderr, "Using config file:", path)
+	for _, warning := range warnings {
+		fmt.Fprintln(os.Stderr, "WARNING:", warning)
+	}
+	return cfg, path, nil
+}
+
+// findConfigFile returns the path from --config, then AU_CONFIG_FILE, then
+// ./config.json if it exists. It returns an empty path if there is none.
+func findConfigFile() (string, error) {
 	if cfgFile != "" {
-		// Use config file from the flag.
-		viper.SetConfigFile(cfgFile)
-	} else {
-		// Check for AU_CONFIG_FILE environment variable
-		if configPath := os.Getenv("AU_CONFIG_FILE"); configPath != "" {
-			viper.SetConfigFile(configPath)
-		} else {
-			// Find config in current directory with name "config" (without extension).
-			viper.AddConfigPath(".")
-			viper.SetConfigType("json")
-			viper.SetConfigName("config")
-		}
+		return cfgFile, nil
 	}
-
-	viper.AutomaticEnv() // read in environment variables that match
-
-	// If a config file is found, read it in.
-	if err := viper.ReadInConfig(); err == nil {
-		fmt.Fprintln(os.Stderr, "Using config file:", viper.ConfigFileUsed())
-	} else {
-		// Offer to create default config if none found
-		fmt.Fprintln(os.Stderr, "WARNING: No config file found")
-		fmt.Fprintln(os.Stderr, "Set AU_CONFIG_FILE environment variable or use --config flag")
-		fmt.Fprintln(os.Stderr, "Run 'aumc init' to create default configuration files")
+	if path := os.Getenv("AU_CONFIG_FILE"); path != "" {
+		return path, nil
 	}
+	_, err := os.Stat("config.json")
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("cannot open config file: %w", err)
+	}
+	return "config.json", nil
 }

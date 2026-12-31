@@ -3,6 +3,7 @@ package mcprops
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -26,10 +27,15 @@ func LoadProperties(path string) (*MCConfig, error) {
 		}
 	}()
 
+	return ParseProperties(file)
+}
+
+// ParseProperties parses server.properties content and returns an MCConfig instance.
+func ParseProperties(reader io.Reader) (*MCConfig, error) {
 	properties := make(map[string]string)
 	order := make([]string, 0)
 
-	scanner := bufio.NewScanner(file)
+	scanner := bufio.NewScanner(reader)
 	for scanner.Scan() {
 		line := scanner.Text()
 		trimmed := strings.TrimSpace(line)

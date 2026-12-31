@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/AutismUp/aumc_tools/internal/config"
@@ -18,17 +19,12 @@ type AuMc struct {
 	run    runFunc
 }
 
-// NewAuMc creates a new AuMc instance by loading configuration from the specified path
-func NewAuMc(configPath string) (*AuMc, error) {
-	cfg, err := config.LoadFromPath(configPath)
-	if err != nil {
-		return nil, err
-	}
-
+// NewAuMc creates a new AuMc instance with the given configuration
+func NewAuMc(cfg *config.Config) *AuMc {
 	return &AuMc{
 		config: cfg,
 		run:    runCommand,
-	}, nil
+	}
 }
 
 // GetConfig returns the full configuration
@@ -176,7 +172,7 @@ func (a *AuMc) CreateNewWorld(name, jargroup, version string) error {
 	}
 
 	// Load the template first so a bad path fails before a world is half created
-	serverProps, err := mcprops.LoadProperties(a.config.WorldConfig.ServerPropertiesTemplate)
+	serverProps, err := a.loadServerProperties()
 	if err != nil {
 		return fmt.Errorf("failed to load server.properties template: %w", err)
 	}
@@ -261,6 +257,16 @@ func (a *AuMc) CreateNewWorld(name, jargroup, version string) error {
 
 	fmt.Printf("World named \"%s\" created\n", name)
 	return nil
+}
+
+// loadServerProperties reads the configured server.properties template, or the
+// built-in one if none is configured
+func (a *AuMc) loadServerProperties() (*mcprops.MCConfig, error) {
+	path := a.config.WorldConfig.ServerPropertiesTemplate
+	if path == "" {
+		return mcprops.ParseProperties(strings.NewReader(config.DefaultServerProperties))
+	}
+	return mcprops.LoadProperties(path)
 }
 
 // DeleteWorld backs up a world, copies the backup to the home directory, and deletes it from MSM.

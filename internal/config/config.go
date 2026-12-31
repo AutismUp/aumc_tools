@@ -2,10 +2,14 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
+	"github.com/go-viper/mapstructure/v2"
 	"github.com/spf13/viper"
 )
 
@@ -35,144 +39,152 @@ type Config struct {
 	BuildConfig BuildConfig `json:"build_config" mapstructure:"build_config"`
 }
 
-// Load reads and parses the configuration file using Viper
-// It respects the AU_CONFIG_FILE environment variable
-func Load() (*Config, error) {
-	configPath := os.Getenv("AU_CONFIG_FILE")
-	if configPath == "" {
-		return nil, fmt.Errorf("AU_CONFIG_FILE environment variable not set")
-	}
+// DefaultMSMPath is where MSM installs itself
+const DefaultMSMPath = "/opt/msm"
 
-	return LoadFromPath(configPath)
+// Default returns the settings used when there is no configuration file.
+// Values that depend on the machine, such as the build directory, stay empty,
+// and so do the world names and operators, so that no command acts on examples.
+func Default() *Config {
+	return &Config{
+		MSMPath: DefaultMSMPath,
+		BuildConfig: BuildConfig{
+			TempFolders:      []string{"BuildData", "Bukkit", "CraftBukkit", "Spigot", "apache-maven-3.6.0", "work"},
+			TempFiles:        []string{"BuildTools.log.txt"},
+			DeleteSpigotJars: true,
+		},
+	}
 }
 
-// LoadFromPath reads and parses the configuration file from a specific path
-func LoadFromPath(configPath string) (*Config, error) {
-	// Expand home directory if present
-	if len(configPath) >= 2 && configPath[:2] == "~/" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil, fmt.Errorf("failed to get home directory: %w", err)
-		}
-		configPath = filepath.Join(home, configPath[2:])
-	}
-
-	// Check if file exists
-	if _, err := os.Stat(configPath); os.IsNotExist(err) {
-		return nil, fmt.Errorf("config file does not exist: %s", configPath)
-	}
-
-	// Configure Viper
-	viper.SetConfigFile(configPath)
-	viper.SetConfigType("json")
-
-	// Read the config file
-	if err := viper.ReadInConfig(); err != nil {
-		return nil, fmt.Errorf("failed to read config file: %w", err)
-	}
-
-	// Unmarshal into Config struct
-	var cfg Config
-	if err := viper.Unmarshal(&cfg); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal config: %w", err)
-	}
-
-	return &cfg, nil
-}
-
-// InitializeConfig creates default configuration files if they don't exist
-// Returns the path where config.json was created
-func InitializeConfig(configDir string) (string, error) {
-	// Expand home directory if present
-	if len(configDir) >= 2 && configDir[:2] == "~/" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", fmt.Errorf("failed to get home directory: %w", err)
-		}
-		configDir = filepath.Join(home, configDir[2:])
-	}
-
-	// Create directory if it doesn't exist
-	if err := os.MkdirAll(configDir, 0755); err != nil {
-		return "", fmt.Errorf("failed to create config directory: %w", err)
-	}
-
-	// Create config.json
-	configPath := filepath.Join(configDir, "config.json")
-	if _, err := os.Stat(configPath); os.IsNotExist(err) {
-		// Parse default config to ensure it's valid JSON
-		var defaultCfg Config
-		if err := json.Unmarshal([]byte(DefaultConfig), &defaultCfg); err != nil {
-			return "", fmt.Errorf("invalid default config template: %w", err)
-		}
-
-		// Write formatted JSON
-		prettyJSON, err := json.MarshalIndent(defaultCfg, "", "    ")
-		if err != nil {
-			return "", fmt.Errorf("failed to format default config: %w", err)
-		}
-
-		if err := os.WriteFile(configPath, prettyJSON, 0644); err != nil {
-			return "", fmt.Errorf("failed to write config.json: %w", err)
-		}
-	}
-
-	// Create server.properties.template
-	templatePath := filepath.Join(configDir, "server.properties.template")
-	if _, err := os.Stat(templatePath); os.IsNotExist(err) {
-		if err := os.WriteFile(templatePath, []byte(DefaultServerProperties), 0644); err != nil {
-			return "", fmt.Errorf("failed to write server.properties.template: %w", err)
-		}
-	}
-
-	return configPath, nil
-}
-
-// Validate checks if the configuration has all required fields populated
-func (c *Config) Validate() error {
-	if c.MSMPath == "" {
-		return fmt.Errorf("msm_path is required")
-	}
-
-	if c.BuildConfig.BuildDirectory == "" {
-		return fmt.Errorf("build_config.build_directory is required")
-	}
-
-	if c.BuildConfig.MinecraftVersion == "" {
-		return fmt.Errorf("build_config.minecraft_version is required")
-	}
-
-	if c.BuildConfig.JarGitRepo == "" {
-		return fmt.Errorf("build_config.jar_git_repo is required")
-	}
-
-	if c.WorldConfig.ServerPropertiesTemplate == "" {
-		return fmt.Errorf("world_config.server_properties_template is required")
-	}
-
-	return nil
-}
-
-// SaveDefaultFiles writes default `config.json` and `server.properties.template` to the current directory.
-// It overwrites existing files.
-func SaveDefaultFiles() error {
-	var defaultCfg Config
-	if err := json.Unmarshal([]byte(DefaultConfig), &defaultCfg); err != nil {
-		return fmt.Errorf("invalid default config template: %w", err)
-	}
-
-	prettyJSON, err := json.MarshalIndent(defaultCfg, "", "    ")
+// LoadFromPath reads the configuration file at configPath. Settings that are
+// missing get their value from Default. The returned warnings name settings in
+// the file that aumc doesn't know, which are usually typing mistakes.
+func LoadFromPath(configPath string) (cfg *Config, warnings []string, err error) {
+	configPath, err = expandHome(configPath)
 	if err != nil {
-		return fmt.Errorf("failed to format default config: %w", err)
+		return nil, nil, err
 	}
 
-	if err := os.WriteFile("config.json", prettyJSON, 0644); err != nil {
-		return fmt.Errorf("failed to write config.json: %w", err)
+	if _, err := os.Stat(configPath); err != nil {
+		return nil, nil, fmt.Errorf("cannot open config file: %w", err)
 	}
 
-	if err := os.WriteFile("server.properties.template", []byte(DefaultServerProperties), 0644); err != nil {
-		return fmt.Errorf("failed to write server.properties.template: %w", err)
+	v := viper.New()
+	v.SetConfigFile(configPath)
+	v.SetConfigType("json")
+	if err := v.ReadInConfig(); err != nil {
+		return nil, nil, fmt.Errorf("config file %s is not valid: %w", configPath, err)
 	}
 
+	cfg = &Config{}
+	var metadata mapstructure.Metadata
+	err = v.Unmarshal(cfg, func(dc *mapstructure.DecoderConfig) { dc.Metadata = &metadata })
+	if err != nil {
+		return nil, nil, fmt.Errorf("config file %s is not valid: %w", configPath, err)
+	}
+	slices.Sort(metadata.Unused)
+	for _, key := range metadata.Unused {
+		warnings = append(warnings, fmt.Sprintf("unknown setting %q in %s is ignored", key, configPath))
+	}
+
+	// "aumc init" used to write an empty msm_path, so treat that as missing
+	defaults := Default()
+	if cfg.MSMPath == "" {
+		cfg.MSMPath = defaults.MSMPath
+	}
+	if !v.IsSet("build_config.temp_folders") {
+		cfg.BuildConfig.TempFolders = defaults.BuildConfig.TempFolders
+	}
+	if !v.IsSet("build_config.temp_files") {
+		cfg.BuildConfig.TempFiles = defaults.BuildConfig.TempFiles
+	}
+	if !v.IsSet("build_config.delete_spigot_jars") {
+		cfg.BuildConfig.DeleteSpigotJars = defaults.BuildConfig.DeleteSpigotJars
+	}
+	return cfg, warnings, nil
+}
+
+// expandHome replaces a leading ~/ with the home directory
+func expandHome(path string) (string, error) {
+	rest, ok := strings.CutPrefix(path, "~/")
+	if !ok {
+		return path, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("failed to get home directory: %w", err)
+	}
+	return filepath.Join(home, rest), nil
+}
+
+// CreateFiles writes a starter config.json and server.properties.template to
+// dir. It never changes files that exist: those are returned in kept.
+func CreateFiles(dir string) (created, kept []string, err error) {
+	dir, err = filepath.Abs(dir)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to resolve directory: %w", err)
+	}
+	templatePath := filepath.Join(dir, "server.properties.template")
+
+	cfg := Default()
+	cfg.WorldConfig.ServerPropertiesTemplate = templatePath
+	cfg.WorldConfig.WorldNames = []string{"world1", "world2"}
+	cfg.OpUsernames = []string{"op1", "op2"}
+	configJSON, err := json.MarshalIndent(cfg, "", "    ")
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to format default config: %w", err)
+	}
+
+	for _, file := range []struct {
+		path    string
+		content []byte
+	}{
+		{filepath.Join(dir, "config.json"), append(configJSON, '\n')},
+		{templatePath, []byte(DefaultServerProperties)},
+	} {
+		err := writeNewFile(file.path, file.content)
+		switch {
+		case errors.Is(err, os.ErrExist):
+			kept = append(kept, file.path)
+		case err != nil:
+			return created, kept, err
+		default:
+			created = append(created, file.path)
+		}
+	}
+	return created, kept, nil
+}
+
+// writeNewFile writes a file, and fails with os.ErrExist if it already exists
+func writeNewFile(path string, content []byte) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	if err != nil {
+		return fmt.Errorf("failed to create file: %w", err)
+	}
+	if _, err := file.Write(content); err != nil {
+		_ = file.Close()
+		return fmt.Errorf("failed to write %s: %w", path, err)
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("failed to write %s: %w", path, err)
+	}
 	return nil
+}
+
+// Missing returns the settings without a value that some commands need
+func (c *Config) Missing() []string {
+	var missing []string
+	for _, setting := range []struct{ name, value string }{
+		{"msm_path", c.MSMPath},
+		{"build_config.build_directory", c.BuildConfig.BuildDirectory},
+		{"build_config.minecraft_version", c.BuildConfig.MinecraftVersion},
+		{"build_config.jar_git_repo", c.BuildConfig.JarGitRepo},
+		{"world_config.jargroup", c.WorldConfig.Jargroup},
+		{"world_config.minecraft_version", c.WorldConfig.MinecraftVersion},
+	} {
+		if setting.value == "" {
+			missing = append(missing, setting.name)
+		}
+	}
+	return missing
 }
