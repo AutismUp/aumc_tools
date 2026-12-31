@@ -1,3 +1,5 @@
+// Package minecraft provides business logic for Minecraft server management.
+// Use internal/mcprops for server.properties file handling.
 package minecraft
 
 import (

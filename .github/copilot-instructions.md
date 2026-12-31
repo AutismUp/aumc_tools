@@ -1,44 +1,26 @@
 # AUMC Tools - Development Guide
 
-## Installation & Setup
+`aumc` is written in Go. The Python version in `aumc/` is kept for comparison and is no longer developed.
+
+## Commands
 ```bash
-pip install -e .                              # Install in development mode
-aumc                                          # Run CLI (requires AU_CONFIG_FILE env var)
+make build                                    # Build bin/aumc for this computer
+make test                                     # Run the unit tests
+golangci-lint run                             # Lint, as CI does
+./docker-test.sh                              # Create and delete a real world in Docker
 ```
 
-## Testing
-No automated test suite currently exists. Manual testing via Vagrant VM:
-```bash
-vagrant up                                    # Start test server
-vagrant ssh                                   # SSH into test server
-```
+## Code Layout
+- `cmd/`: command-line commands (Cobra). They parse flags and call `internal/minecraft`.
+- `internal/minecraft/`: the work itself, by running `msm`, `git` and `java`
+- `internal/config/`: configuration file and built-in defaults
+- `internal/mcprops/`: `server.properties` files
 
-## Code Style
-
-### Imports
-
-- Standard library imports first, then third-party (Click), then local modules
-- Absolute imports preferred: `from aumc import aumc`
-
-### Formatting & Structure
-
-- 4-space indentation
-- Classes use PascalCase: `AuMc`, `MCConfig`, `EnterDir`
-- Functions/methods use snake_case: `create_new_world`, `build_new_jar`
-- Private methods: no leading underscore convention used
-- String quotes: single quotes preferred
-
-### Error Handling
-
-- Custom exceptions for domain errors: `AuServerCreationException`, `AuRestoreException`
-- Use subprocess.call() for non-critical commands, subprocess.run() with check=True for critical ones
-- Print error messages to stdout for user feedback
-
-### CLI Commands (Click framework)
-
-- All CLI commands decorated with @cli.command()
-- Use click.echo() for output, not print() in CLI commands
-- Options use --kebab-case format
+## Conventions
+- Return errors with context (`fmt.Errorf("...: %w", err)`) so that commands exit non-zero
+- Run external commands through `AuMc.run`, which tests replace with a fake
+- MSM often exits 0 when it fails, so check the result on disk before relying on it
+- Check names and paths from users or the config before using them to delete anything
 
 ## Development Workflow
 

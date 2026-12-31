@@ -14,6 +14,9 @@ import (
 
 var cfgFile string
 
+// version is set by the Makefile
+var version = "dev"
+
 // rootCmd represents the base command when called without any subcommands
 var rootCmd = &cobra.Command{
 	Use:   "aumc",
@@ -21,6 +24,7 @@ var rootCmd = &cobra.Command{
 	Long: `AUMC is a CLI tool for managing Minecraft servers specifically for AU's configuration.
 The tool handles server creation, jar building, world management, and configuration 
 for Minecraft servers using MSM (Minecraft Server Manager).`,
+	Version:      version,
 	SilenceUsage: true,
 }
 

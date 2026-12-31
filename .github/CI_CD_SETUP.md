@@ -27,6 +27,13 @@ The workflow includes two jobs:
   - Set up Go 1.25.4 with caching
   - Run golangci-lint for code quality checks
 
+## Releases
+
+### File: `.github/workflows/release.yml`
+
+Pushing a tag such as `v1.0.0` runs the tests, builds the binaries for Linux, macOS and Windows, and publishes
+them as a GitHub release with checksums. A tag with a suffix, such as `v1.0.0-rc.1`, becomes a pre-release.
+
 ## Linter Configuration
 
 ### File: `.golangci.yml`

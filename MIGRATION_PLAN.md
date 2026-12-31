@@ -4,6 +4,12 @@
 Working branch: `python-to-go`
 
 ## Recent Updates
+**December 31, 2026**: Phase 5, Steps 5.2 and 5.3 - Releases and Documentation
+- Pushing a `v*` tag publishes a GitHub release with binaries and checksums; `aumc --version` shows the version
+- README covers installing, using and building the Go version, and moving from Python
+- Removed the committed macOS binary and unused stub code
+- Still to do: Step 5.1, the first release, and removing the Python version
+
 **December 31, 2026**: Completed Phase 4, Steps 4.1 and 4.2 - Startup and Config Commands
 - Missing settings, or a missing config file, fall back to built-in defaults (issue #5)
 - `aumc init` no longer overwrites existing files
@@ -183,19 +189,21 @@ Bottom-up conversion with incremental testing. Each phase should be completed an
 
 ### Step 5.1: Integration Testing
 - [ ] Test all commands against Vagrant VM
-- [ ] Verify parity with Python version behavior
+- [x] Verify parity with Python version behavior (same commands and files, with MSM and BuildTools faked)
 - [ ] Test cross-platform builds (Linux, macOS at minimum)
 
-### Step 5.2: Build & Release
-- [ ] Create release builds for: Linux (amd64), macOS (amd64, arm64), Windows (amd64)
-- [ ] Document build process in README
-- [ ] Create installation instructions for binary distribution
+### Step 5.2: Build & Release ✅
+- [x] Create release builds for: Linux (amd64), macOS (amd64, arm64), Windows (amd64)
+- [x] Document build process in README
+- [x] Create installation instructions for binary distribution
+- [ ] Publish the first release
 
-### Step 5.3: Documentation
-- [ ] Update README.md with Go installation instructions
-- [ ] Update CRUSH.md with Go build/test commands
-- [ ] Add migration notes (deprecation timeline for Python version)
-- [ ] Document binary usage vs pip install
+### Step 5.3: Documentation ✅
+- [x] Update README.md with Go installation instructions
+- [x] Update `.github/copilot-instructions.md` with Go build/test commands
+- [x] Add migration notes
+- [ ] Decide when to remove the Python version
+- [x] Document binary usage vs pip install
 
 ---
 
