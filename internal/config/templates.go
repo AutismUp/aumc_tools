@@ -1,41 +1,7 @@
 package config
 
-// DefaultConfig is the default configuration template in JSON format
-const DefaultConfig = `{
-    "msm_path": "",
-    "build_config": {
-        "build_directory": "",
-        "temp_folders": [
-            "BuildData",
-            "Bukkit",
-            "CraftBukkit",
-            "Spigot",
-            "apache-maven-3.6.0",
-            "work"
-        ],
-        "temp_files": [
-            "BuildTools.log.txt"
-        ],
-        "minecraft_version": "",
-        "delete_spigot_jars": true,
-        "jar_git_repo": ""
-    },
-    "world_config": {
-        "server_properties_template": "",
-        "world_names": [
-            "world1",
-            "world2"
-        ],
-        "jargroup": "",
-        "minecraft_version": ""
-    },
-    "op_usernames": [
-        "op1",
-        "op2"
-    ] 
-}`
-
-// DefaultServerProperties is the default server.properties template
+// DefaultServerProperties is the server.properties template used when the
+// configuration does not name one
 const DefaultServerProperties = `#Minecraft server properties
 #Wed Dec 30 16:44:40 EST 2020
 msm-version=minecraft/1.18.2

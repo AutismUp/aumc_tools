@@ -3,52 +3,58 @@ package cmd
 import (
 	"bufio"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/AutismUp/aumc_tools/internal/config"
 	"github.com/spf13/cobra"
 )
 
-// initCmd represents the init command
-var initCmd = &cobra.Command{
-	Use:   "init",
-	Short: "Initialize default configuration files",
-	Long: `Creates default config.json and server.properties.template files in the current directory.
-These files should be customized and the AU_CONFIG_FILE environment variable should be set
-to point to the config.json file location.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		reader := bufio.NewReader(os.Stdin)
-		fmt.Print("Do you want to create default configuration files? (y/n): ")
-		response, err := reader.ReadString('\n')
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error reading input: %v\n", err)
-			os.Exit(1)
-		}
-		response = strings.TrimSpace(strings.ToLower(response))
-
-		if response == "y" || response == "yes" {
-			if err := config.SaveDefaultFiles(); err != nil {
-				fmt.Fprintf(os.Stderr, "Error creating default files: %v\n", err)
-				os.Exit(1)
+func newInitCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "init",
+		Short: "Initialize default configuration files",
+		Long: `Creates config.json and server.properties.template in the current directory.
+Files that already exist are not changed. Customize the new files, then set the
+AU_CONFIG_FILE environment variable to the location of config.json.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cmd.Print("Do you want to create default configuration files? (y/n): ")
+			response, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+			if err != nil && response == "" {
+				return fmt.Errorf("failed to read the answer: %w", err)
+			}
+			switch strings.ToLower(strings.TrimSpace(response)) {
+			case "y", "yes":
+			default:
+				cmd.Println("Configuration file creation cancelled.")
+				return nil
 			}
 
-			fmt.Println("Default configuration files created successfully:")
-			fmt.Println("- config.json")
-			fmt.Println("- server.properties.template")
-			fmt.Println()
-			fmt.Println("Please:")
-			fmt.Println("1. Update these files with your desired configurations")
-			fmt.Println("2. Place them in your preferred location")
-			fmt.Println("3. Set the AU_CONFIG_FILE environment variable to the path of config.json")
-			fmt.Println("   Example: export AU_CONFIG_FILE=/path/to/your/config.json")
-		} else {
-			fmt.Println("Configuration file creation cancelled.")
-			fmt.Println("Set the AU_CONFIG_FILE environment variable to point to your config file.")
-		}
-	},
+			created, kept, err := config.CreateFiles(".")
+			for _, path := range created {
+				cmd.Println("Created:", path)
+			}
+			for _, path := range kept {
+				cmd.Println("Already exists, not changed:", path)
+			}
+			if err != nil {
+				return err
+			}
+			if len(created) == 0 {
+				return nil
+			}
+
+			cmd.Println()
+			cmd.Println("Next steps:")
+			cmd.Println("1. Replace the example world names and operators, and fill in the empty settings")
+			cmd.Println("2. If you move server.properties.template, update server_properties_template in config.json")
+			cmd.Println("3. Set the AU_CONFIG_FILE environment variable to the path of config.json")
+			cmd.Println("   Example: export AU_CONFIG_FILE=/path/to/your/config.json")
+			return nil
+		},
+	}
 }
 
 func init() {
-	rootCmd.AddCommand(initCmd)
+	rootCmd.AddCommand(newInitCmd())
 }

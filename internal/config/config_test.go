@@ -1,186 +1,158 @@
 package config
 
 import (
-	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 )
 
-func TestLoadFromPath(t *testing.T) {
-	tmpDir, err := os.MkdirTemp("", "aumc-config-test")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
+func writeConfig(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		t.Fatal(err)
 	}
-	defer func() {
-		if err := os.RemoveAll(tmpDir); err != nil {
-			t.Logf("Warning: failed to remove temp dir: %v", err)
-		}
-	}()
+	return path
+}
 
-	testConfig := Config{
-		MSMPath: "/opt/msm",
+func TestLoadFromPath_AllSettings(t *testing.T) {
+	path := writeConfig(t, `{
+		"msm_path": "/srv/msm",
+		"op_usernames": ["admin1", "admin2"],
+		"build_config": {
+			"build_directory": "/home/user/build",
+			"temp_folders": ["work"],
+			"temp_files": [],
+			"minecraft_version": "1.20.1",
+			"delete_spigot_jars": false,
+			"jar_git_repo": "/home/user/jars"
+		},
+		"world_config": {
+			"server_properties_template": "/home/user/template",
+			"jargroup": "1_20_1",
+			"minecraft_version": "1.20.1",
+			"world_names": ["world1", "world2"]
+		}
+	}`)
+	want := &Config{
+		MSMPath:     "/srv/msm",
+		OpUsernames: []string{"admin1", "admin2"},
 		BuildConfig: BuildConfig{
 			BuildDirectory:   "/home/user/build",
-			TempFolders:      []string{"BuildData", "Bukkit"},
-			TempFiles:        []string{"BuildTools.log.txt"},
+			TempFolders:      []string{"work"},
+			TempFiles:        []string{},
 			MinecraftVersion: "1.20.1",
-			DeleteSpigotJars: true,
 			JarGitRepo:       "/home/user/jars",
 		},
 		WorldConfig: WorldConfig{
-			ServerPropertiesTemplate: "/home/user/server.properties.template",
+			ServerPropertiesTemplate: "/home/user/template",
+			Jargroup:                 "1_20_1",
+			MinecraftVersion:         "1.20.1",
 			WorldNames:               []string{"world1", "world2"},
 		},
-		OpUsernames: []string{"admin1", "admin2"},
 	}
 
-	configPath := filepath.Join(tmpDir, "config.json")
-	configJSON, err := json.MarshalIndent(testConfig, "", "    ")
+	got, warnings, err := LoadFromPath(path)
 	if err != nil {
-		t.Fatalf("Failed to marshal test config: %v", err)
+		t.Fatal(err)
 	}
-
-	if writeErr := os.WriteFile(configPath, configJSON, 0644); writeErr != nil {
-		t.Fatalf("Failed to write test config: %v", writeErr)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v\nwant %+v", got, want)
 	}
-
-	cfg, err := LoadFromPath(configPath)
-	if err != nil {
-		t.Fatalf("Failed to load config: %v", err)
+	if len(warnings) != 0 {
+		t.Errorf("warnings = %v", warnings)
 	}
-
-	if cfg.MSMPath != testConfig.MSMPath {
-		t.Errorf("Expected MSMPath %s, got %s", testConfig.MSMPath, cfg.MSMPath)
-	}
-
-	if cfg.BuildConfig.MinecraftVersion != testConfig.BuildConfig.MinecraftVersion {
-		t.Errorf("Expected MinecraftVersion %s, got %s", testConfig.BuildConfig.MinecraftVersion, cfg.BuildConfig.MinecraftVersion)
-	}
-
-	if len(cfg.WorldConfig.WorldNames) != len(testConfig.WorldConfig.WorldNames) {
-		t.Errorf("Expected %d world names, got %d", len(testConfig.WorldConfig.WorldNames), len(cfg.WorldConfig.WorldNames))
+	if missing := got.Missing(); len(missing) != 0 {
+		t.Errorf("Missing() = %v", missing)
 	}
 }
 
-func TestInitializeConfig(t *testing.T) {
-	tmpDir, err := os.MkdirTemp("", "aumc-init-test-*")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
-	defer func() {
-		if err := os.RemoveAll(tmpDir); err != nil {
-			t.Logf("Warning: failed to remove temp dir: %v", err)
+func TestLoadFromPath_Defaults(t *testing.T) {
+	for _, content := range []string{`{}`, `{"msm_path": "", "build_config": {}}`} {
+		got, _, err := LoadFromPath(writeConfig(t, content))
+		if err != nil {
+			t.Fatal(err)
 		}
-	}()
-
-	configPath, err := InitializeConfig(tmpDir)
-	if err != nil {
-		t.Fatalf("Failed to initialize config: %v", err)
+		if !reflect.DeepEqual(got, Default()) {
+			t.Errorf("%s: got %+v\nwant %+v", content, got, Default())
+		}
 	}
-
-	if _, statErr := os.Stat(configPath); os.IsNotExist(statErr) {
-		t.Errorf("config.json was not created at %s", configPath)
-	}
-
-	templatePath := filepath.Join(tmpDir, "server.properties.template")
-	if _, statErr := os.Stat(templatePath); os.IsNotExist(statErr) {
-		t.Errorf("server.properties.template was not created at %s", templatePath)
-	}
-
-	cfg, err := LoadFromPath(configPath)
-	if err != nil {
-		t.Fatalf("Failed to load initialized config: %v", err)
-	}
-
-	if len(cfg.BuildConfig.TempFolders) == 0 {
-		t.Error("Expected default temp_folders to be populated")
-	}
-
-	if len(cfg.OpUsernames) == 0 {
-		t.Error("Expected default op_usernames to be populated")
+	if d := Default(); len(d.WorldConfig.WorldNames) != 0 || len(d.OpUsernames) != 0 {
+		t.Error("defaults must not name any worlds or operators")
 	}
 }
 
-func TestValidate(t *testing.T) {
-	tests := []struct {
-		name    string
-		errMsg  string
-		config  Config
-		wantErr bool
-	}{
-		{
-			name: "valid config",
-			config: Config{
-				MSMPath: "/opt/msm",
-				BuildConfig: BuildConfig{
-					BuildDirectory:   "/home/user/build",
-					MinecraftVersion: "1.20.1",
-					JarGitRepo:       "/home/user/jars",
-				},
-				WorldConfig: WorldConfig{
-					ServerPropertiesTemplate: "/home/user/template",
-				},
-			},
-			wantErr: false,
-		},
-		{
-			name: "missing msm_path",
-			config: Config{
-				BuildConfig: BuildConfig{
-					BuildDirectory:   "/home/user/build",
-					MinecraftVersion: "1.20.1",
-					JarGitRepo:       "/home/user/jars",
-				},
-				WorldConfig: WorldConfig{
-					ServerPropertiesTemplate: "/home/user/template",
-				},
-			},
-			wantErr: true,
-			errMsg:  "msm_path is required",
-		},
-		{
-			name: "missing build_directory",
-			config: Config{
-				MSMPath: "/opt/msm",
-				BuildConfig: BuildConfig{
-					MinecraftVersion: "1.20.1",
-					JarGitRepo:       "/home/user/jars",
-				},
-				WorldConfig: WorldConfig{
-					ServerPropertiesTemplate: "/home/user/template",
-				},
-			},
-			wantErr: true,
-			errMsg:  "build_config.build_directory is required",
-		},
+func TestLoadFromPath_WarnsAboutUnknownSettings(t *testing.T) {
+	_, warnings, err := LoadFromPath(writeConfig(t, `{"msm_pth": "/x", "build_config": {"jar_repo": "/y"}}`))
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := tt.config.Validate()
-			if (err != nil) != tt.wantErr {
-				t.Errorf("Validate() error = %v, wantErr %v", err, tt.wantErr)
-				return
-			}
-			if tt.wantErr && err.Error() != tt.errMsg {
-				t.Errorf("Validate() error message = %v, want %v", err.Error(), tt.errMsg)
-			}
-		})
+	all := strings.Join(warnings, "\n")
+	if len(warnings) != 2 || !strings.Contains(all, "msm_pth") || !strings.Contains(all, "build_config.jar_repo") {
+		t.Errorf("warnings = %v", warnings)
 	}
 }
 
-func TestDefaultConfigIsValidJSON(t *testing.T) {
-	var cfg Config
-	if err := json.Unmarshal([]byte(DefaultConfig), &cfg); err != nil {
-		t.Fatalf("DefaultConfig is not valid JSON: %v", err)
+func TestLoadFromPath_Errors(t *testing.T) {
+	broken := writeConfig(t, `{"msm_path": "/opt/msm",}`)
+	if _, _, err := LoadFromPath(broken); err == nil || !strings.Contains(err.Error(), broken) || !strings.Contains(err.Error(), "not valid") {
+		t.Errorf("broken JSON: err = %v", err)
+	}
+	if _, _, err := LoadFromPath(writeConfig(t, `{"build_config": "x"}`)); err == nil {
+		t.Error("wrong type: want error")
+	}
+	if _, _, err := LoadFromPath(filepath.Join(t.TempDir(), "none.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("missing file: err = %v", err)
+	}
+}
+
+func TestCreateFiles(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.json")
+	templatePath := filepath.Join(dir, "server.properties.template")
+
+	created, kept, err := CreateFiles(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(created, []string{configPath, templatePath}) || len(kept) != 0 {
+		t.Errorf("created = %v, kept = %v", created, kept)
 	}
 
-	if len(cfg.BuildConfig.TempFolders) == 0 {
-		t.Error("Expected default temp_folders to be populated")
+	cfg, warnings, err := LoadFromPath(configPath)
+	if err != nil {
+		t.Fatal(err)
 	}
+	if cfg.MSMPath != DefaultMSMPath || cfg.WorldConfig.ServerPropertiesTemplate != templatePath || len(warnings) != 0 {
+		t.Errorf("cfg = %+v, warnings = %v", cfg, warnings)
+	}
+}
 
-	if len(cfg.OpUsernames) == 0 {
-		t.Error("Expected default op_usernames to be populated")
+func TestCreateFiles_KeepsExistingFiles(t *testing.T) {
+	configPath := writeConfig(t, `{"msm_path": "/mine"}`)
+	templatePath := filepath.Join(filepath.Dir(configPath), "server.properties.template")
+
+	created, kept, err := CreateFiles(filepath.Dir(configPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(created, []string{templatePath}) || !reflect.DeepEqual(kept, []string{configPath}) {
+		t.Errorf("created = %v, kept = %v", created, kept)
+	}
+	if content, err := os.ReadFile(configPath); err != nil || string(content) != `{"msm_path": "/mine"}` {
+		t.Errorf("config.json changed: %s, %v", content, err)
+	}
+}
+
+func TestMissing(t *testing.T) {
+	want := []string{
+		"build_config.build_directory", "build_config.minecraft_version", "build_config.jar_git_repo",
+		"world_config.jargroup", "world_config.minecraft_version",
+	}
+	if got := Default().Missing(); !reflect.DeepEqual(got, want) {
+		t.Errorf("Missing() = %v, want %v", got, want)
 	}
 }

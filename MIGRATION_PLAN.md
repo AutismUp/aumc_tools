@@ -4,6 +4,12 @@
 Working branch: `python-to-go`
 
 ## Recent Updates
+**December 31, 2026**: Completed Phase 4, Steps 4.1 and 4.2 - Startup and Config Commands
+- Missing settings, or a missing config file, fall back to built-in defaults (issue #5)
+- `aumc init` no longer overwrites existing files
+- Invalid config files are reported with the reason, and unknown settings give a warning
+- `check-config` shows the settings in effect and lists those that still need a value
+
 **December 31, 2026**: Docker test now creates and deletes a world with a real Minecraft server
 - `docker-test.sh` uses Docker Compose v2, and `AUMC_PORT` changes the host port
 - `aumc` is built as a static binary, so it runs on older Linux systems
@@ -146,17 +152,17 @@ Bottom-up conversion with incremental testing. Each phase should be completed an
 
 ## Phase 4: CLI Layer (Cobra)
 
-### Step 4.1: Root Command & Bootstrap
-- [ ] Initialize Cobra app in `cmd/aumc/main.go`
-- [ ] Implement root command with config file detection
-- [ ] Implement config initialization prompt (AU_CONFIG_FILE not set)
-- [ ] Generate default config.json and server.properties.template
-- [ ] Test: Run binary without config, verify prompt
+### Step 4.1: Root Command & Bootstrap ✅
+- [x] Initialize Cobra app in `cmd/aumc/main.go`
+- [x] Implement root command with config file detection
+- [x] Implement config initialization prompt (in `aumc init`; other commands use the defaults)
+- [x] Generate default config.json and server.properties.template
+- [x] Test: Run binary without config, verify defaults
 
-### Step 4.2: Config Commands
-- [ ] Implement `aumc check-config` - print current configuration
-- [ ] Implement `aumc reload-config` - reload from file
-- [ ] Test: Verify config display and reload
+### Step 4.2: Config Commands ✅
+- [x] Implement `aumc check-config` - print current configuration
+- [x] Implement `aumc reload-config` - reload from file
+- [x] Test: Verify config display and reload
 
 ### Step 4.3: Jar Commands ✅
 - [x] Implement `aumc build-new-jar` - build Spigot jar

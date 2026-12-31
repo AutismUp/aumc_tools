@@ -132,6 +132,20 @@ func TestCreateNewWorld(t *testing.T) {
 	}
 }
 
+func TestCreateNewWorld_UsesBuiltInTemplate(t *testing.T) {
+	app, fake, _ := newTestApp(t)
+	app.config.WorldConfig.ServerPropertiesTemplate = ""
+	if err := app.CreateNewWorld("alpha", "g", "1.20"); err != nil {
+		t.Fatal(err)
+	}
+	props := readTestFile(t, filepath.Join(fake.root, "servers", "alpha", "server.properties"))
+	for _, line := range []string{"motd=Autism Up - alpha\n", "white-list=true\n"} {
+		if !strings.Contains(props, line) {
+			t.Errorf("server.properties is missing %q", line)
+		}
+	}
+}
+
 func TestCreateNewWorld_RejectsBadInputBeforeRunning(t *testing.T) {
 	tests := []struct {
 		label, name, jargroup, version string

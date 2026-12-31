@@ -1,7 +1,6 @@
 package minecraft
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,14 +8,9 @@ import (
 	"github.com/AutismUp/aumc_tools/internal/config"
 )
 
-// createTestConfig creates a temporary config file for testing
-func createTestConfig(t *testing.T) string {
-	t.Helper()
-
-	tempDir := t.TempDir()
-	configPath := filepath.Join(tempDir, "config.json")
-
-	testConfig := config.Config{
+// createTestConfig returns a complete configuration for testing
+func createTestConfig() *config.Config {
+	return &config.Config{
 		MSMPath: "/opt/msm",
 		BuildConfig: config.BuildConfig{
 			BuildDirectory:   "/tmp/build",
@@ -34,66 +28,10 @@ func createTestConfig(t *testing.T) string {
 		},
 		OpUsernames: []string{"player1", "player2"},
 	}
-
-	data, err := json.MarshalIndent(testConfig, "", "    ")
-	if err != nil {
-		t.Fatalf("Failed to marshal test config: %v", err)
-	}
-
-	if err := os.WriteFile(configPath, data, 0644); err != nil {
-		t.Fatalf("Failed to write test config: %v", err)
-	}
-
-	return configPath
-}
-
-func TestNewAuMc(t *testing.T) {
-	t.Run("valid config path", func(t *testing.T) {
-		configPath := createTestConfig(t)
-
-		aumc, err := NewAuMc(configPath)
-		if err != nil {
-			t.Fatalf("NewAuMc() failed with valid config: %v", err)
-		}
-
-		if aumc == nil {
-			t.Fatal("NewAuMc() returned nil AuMc")
-		}
-
-		if aumc.config == nil {
-			t.Fatal("AuMc.config is nil")
-		}
-	})
-
-	t.Run("invalid config path", func(t *testing.T) {
-		aumc, err := NewAuMc("/nonexistent/path/config.json")
-		if err == nil {
-			t.Fatal("NewAuMc() should fail with invalid path")
-		}
-
-		if aumc != nil {
-			t.Fatal("NewAuMc() should return nil on error")
-		}
-	})
-
-	t.Run("empty config path", func(t *testing.T) {
-		aumc, err := NewAuMc("")
-		if err == nil {
-			t.Fatal("NewAuMc() should fail with empty path")
-		}
-
-		if aumc != nil {
-			t.Fatal("NewAuMc() should return nil on error")
-		}
-	})
 }
 
 func TestGetConfig(t *testing.T) {
-	configPath := createTestConfig(t)
-	aumc, err := NewAuMc(configPath)
-	if err != nil {
-		t.Fatalf("Failed to create AuMc: %v", err)
-	}
+	aumc := NewAuMc(createTestConfig())
 
 	cfg := aumc.GetConfig()
 	if cfg == nil {
@@ -106,11 +44,7 @@ func TestGetConfig(t *testing.T) {
 }
 
 func TestGetBuildConfig(t *testing.T) {
-	configPath := createTestConfig(t)
-	aumc, err := NewAuMc(configPath)
-	if err != nil {
-		t.Fatalf("Failed to create AuMc: %v", err)
-	}
+	aumc := NewAuMc(createTestConfig())
 
 	buildCfg := aumc.GetBuildConfig()
 	if buildCfg == nil {
@@ -131,11 +65,7 @@ func TestGetBuildConfig(t *testing.T) {
 }
 
 func TestGetWorldConfig(t *testing.T) {
-	configPath := createTestConfig(t)
-	aumc, err := NewAuMc(configPath)
-	if err != nil {
-		t.Fatalf("Failed to create AuMc: %v", err)
-	}
+	aumc := NewAuMc(createTestConfig())
 
 	worldCfg := aumc.GetWorldConfig()
 	if worldCfg == nil {
@@ -152,11 +82,7 @@ func TestGetWorldConfig(t *testing.T) {
 }
 
 func TestGetMSMPath(t *testing.T) {
-	configPath := createTestConfig(t)
-	aumc, err := NewAuMc(configPath)
-	if err != nil {
-		t.Fatalf("Failed to create AuMc: %v", err)
-	}
+	aumc := NewAuMc(createTestConfig())
 
 	msmPath := aumc.GetMSMPath()
 	if msmPath != "/opt/msm" {
@@ -165,11 +91,7 @@ func TestGetMSMPath(t *testing.T) {
 }
 
 func TestGetOpUsernames(t *testing.T) {
-	configPath := createTestConfig(t)
-	aumc, err := NewAuMc(configPath)
-	if err != nil {
-		t.Fatalf("Failed to create AuMc: %v", err)
-	}
+	aumc := NewAuMc(createTestConfig())
 
 	opUsernames := aumc.GetOpUsernames()
 	if len(opUsernames) != 2 {
@@ -231,8 +153,6 @@ func TestBuildNewJar_CleanupOnly(t *testing.T) {
 	}
 
 	// Create config
-	tempConfigDir := t.TempDir()
-	configPath := filepath.Join(tempConfigDir, "config.json")
 	testConfig := config.Config{
 		MSMPath: "/opt/msm",
 		BuildConfig: config.BuildConfig{
@@ -245,18 +165,7 @@ func TestBuildNewJar_CleanupOnly(t *testing.T) {
 		},
 	}
 
-	data, err := json.MarshalIndent(testConfig, "", "    ")
-	if err != nil {
-		t.Fatalf("Failed to marshal test config: %v", err)
-	}
-	if err := os.WriteFile(configPath, data, 0644); err != nil {
-		t.Fatalf("Failed to write test config: %v", err)
-	}
-
-	aumc, err := NewAuMc(configPath)
-	if err != nil {
-		t.Fatalf("Failed to create AuMc: %v", err)
-	}
+	aumc := NewAuMc(&testConfig)
 
 	// Note: We can't test the full BuildNewJar without BuildTools.jar
 	// but we can verify the config is set up correctly
