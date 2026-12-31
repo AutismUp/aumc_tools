@@ -14,6 +14,10 @@ GOTEST=$(GOCMD) test
 GOGET=$(GOCMD) get
 GOMOD=$(GOCMD) mod
 
+# Build static binaries. With cgo, a Linux binary needs the glibc version of the
+# machine that built it and fails on older systems such as Ubuntu 20.04.
+export CGO_ENABLED=0
+
 # Main package path
 MAIN_PATH=./cmd/aumc
 
