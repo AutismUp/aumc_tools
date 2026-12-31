@@ -2,8 +2,8 @@
 
 ## Prerequisites
 
-✅ Colima installed and running  
-✅ Docker and Docker Compose installed
+✅ On macOS: Colima installed and running  
+✅ Docker and Docker Compose v2 installed (`docker compose version`; the old `docker-compose` 1.x does not work with current Docker)
 
 ## Quick Commands
 
@@ -15,22 +15,28 @@ This will:
 1. Build the Linux binary
 2. Build the Docker image
 3. Start the container
-4. Run all tests
+4. Run all tests, including creating and deleting a world with a real Minecraft server
 5. Leave container running for interactive use
+
+The world test downloads Minecraft and takes a few minutes. To use another version:
+```bash
+AUMC_TEST_VERSION=1.20.1 ./docker-test.sh
+```
+The container has Java 17, which runs Minecraft 1.18 to 1.20.4.
 
 ### Access Container Shell
 ```bash
-docker-compose exec minecraft-test bash
+docker compose exec minecraft-test bash
 ```
 
 ### Run AUMC Commands
 ```bash
 # From your Mac (outside container)
-docker-compose exec minecraft-test aumc --help
-docker-compose exec minecraft-test aumc init
+docker compose exec minecraft-test aumc --help
+docker compose exec minecraft-test aumc init
 
 # Or inside the container
-docker-compose exec minecraft-test bash
+docker compose exec minecraft-test bash
 # Now you're inside the container
 aumc --help
 aumc init
@@ -38,24 +44,24 @@ aumc init
 
 ### Stop Container
 ```bash
-docker-compose down
+docker compose down
 ```
 
 ### Restart Container
 ```bash
-docker-compose restart
+docker compose restart
 ```
 
 ### View Logs
 ```bash
-docker-compose logs -f
+docker compose logs -f
 ```
 
 ### Rebuild Everything
 ```bash
-docker-compose down -v
-docker-compose build --no-cache
-docker-compose up -d
+docker compose down -v
+docker compose build --no-cache
+docker compose up -d
 ```
 
 ## Common Tasks
@@ -69,7 +75,7 @@ docker-compose up -d
 
 ### Create and Test Config
 ```bash
-docker-compose exec minecraft-test bash -c "
+docker compose exec minecraft-test bash -c "
   mkdir -p /tmp/mytest
   cd /tmp/mytest
   aumc init
@@ -79,13 +85,13 @@ docker-compose exec minecraft-test bash -c "
 
 ### Check MSM Status
 ```bash
-docker-compose exec minecraft-test sudo msm version
-docker-compose exec minecraft-test sudo msm jargroup list
+docker compose exec minecraft-test sudo msm version
+docker compose exec minecraft-test sudo msm jargroup list
 ```
 
 ### Verify Java Installation
 ```bash
-docker-compose exec minecraft-test java -version
+docker compose exec minecraft-test java -version
 ```
 
 ## Colima Management
@@ -117,21 +123,27 @@ colima restart
 colima start
 ```
 
+### "address already in use" on port 25565
+Another Minecraft server or container is using the port. Pick a different one:
+```bash
+AUMC_PORT=25566 ./docker-test.sh
+```
+
 ### Container won't start
 ```bash
-docker-compose down
-docker-compose up -d
-docker-compose logs
+docker compose down
+docker compose up -d
+docker compose logs
 ```
 
 ### Need to rebuild image
 ```bash
-docker-compose build --no-cache
+docker compose build --no-cache
 ```
 
 ### Clean everything
 ```bash
-docker-compose down -v
+docker compose down -v
 docker system prune -a
 ```
 
@@ -150,7 +162,7 @@ docker system prune -a
 
 ## Port Forwarding
 
-- **25565** - Minecraft server port (forwarded to host)
+- **25565** - Minecraft server port (forwarded to host; set `AUMC_PORT` to change the host port)
 
 ## Users in Container
 
@@ -163,8 +175,8 @@ docker system prune -a
 1. The `/workspace` directory in the container is synced with your project directory
 2. Changes to Go code require rebuilding the binary: `make build-linux`
 3. The container persists data in a Docker volume: `minecraft-data`
-4. Use `docker-compose exec` to run commands without entering the container
-5. Use `docker-compose exec -it` for interactive commands
+4. Use `docker compose exec` to run commands without entering the container
+5. Use `docker compose exec -it` for interactive commands
 
 ## Example Workflow
 
@@ -177,12 +189,12 @@ docker system prune -a
 
 # 3. Rebuild and test
 make build-linux
-docker-compose exec minecraft-test sudo cp /workspace/bin/aumc-linux-amd64 /usr/local/bin/aumc
-docker-compose exec minecraft-test aumc --help
+docker compose exec minecraft-test sudo cp /workspace/bin/aumc-linux-amd64 /usr/local/bin/aumc
+docker compose exec minecraft-test aumc --help
 
 # 4. Run specific tests
-docker-compose exec minecraft-test bash /workspace/test-aumc.sh
+docker compose exec minecraft-test bash /workspace/test-aumc.sh
 
 # 5. When done
-docker-compose down
+docker compose down
 ```

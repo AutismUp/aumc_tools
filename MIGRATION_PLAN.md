@@ -4,6 +4,10 @@
 Working branch: `python-to-go`
 
 ## Recent Updates
+**December 31, 2026**: Docker test now creates and deletes a world with a real Minecraft server
+- `docker-test.sh` uses Docker Compose v2, and `AUMC_PORT` changes the host port
+- `aumc` is built as a static binary, so it runs on older Linux systems
+
 **December 31, 2026**: Completed Phase 4, Step 4.3 - Jar Commands (real BuildTools run still to do)
 - `build-new-jar` and `publish-new-jar` now call the business logic
 - `publish-new-jar --filename` chooses the jar and names the jargroup after it; the default is the configured version
@@ -11,7 +15,7 @@ Working branch: `python-to-go`
 - MSM exits 0 when a download fails, so the downloaded jar is compared with the published one
 - Build cleanup refuses settings that would delete anything outside the build directory
 
-**December 30, 2026**: Completed Phase 4, Step 4.4 - World Commands (Docker/Vagrant test still to do)
+**December 30, 2026**: Completed Phase 4, Step 4.4 - World Commands (Vagrant test still to do)
 - `create-new-world` and `delete-world` now call the business logic and exit non-zero on failure
 - Fixed `DeleteWorld()`: MSM exits 0 when a backup fails or its deletion prompt is declined, so each step is now confirmed on disk before archives are removed
 - World names are validated with MSM's own rules before any command runs
@@ -118,14 +122,14 @@ Bottom-up conversion with incremental testing. Each phase should be completed an
 - [x] Update server.properties via MCConfig
 - [x] Handle operator additions
 - [x] Set file ownership (chown/chgrp)
-- [ ] Test: Create test world in Docker environment
+- [x] Test: Create test world in Docker environment
 
 ### Step 3.4: World Management - Delete ✅
 - [x] Port `delete_world(name)` method
 - [x] Backup world before deletion
 - [x] Copy latest backup to home directory
 - [x] Clean up MSM archives
-- [ ] Test: Delete test world in Docker environment
+- [x] Test: Delete test world in Docker environment
 
 ### Step 3.5: Jar Publishing ✅
 - [x] Port `publish_new_jar()` method

@@ -1,11 +1,12 @@
-version: '3.8'
-
 services:
   minecraft-test:
     build: .
     container_name: aumc-test-server
     ports:
-      - "25565:25565"
+      # Set AUMC_PORT if 25565 is already in use on your machine
+      - "${AUMC_PORT:-25565}:25565"
+    # MSM keeps worlds in /dev/shm, which is only 64 MB by default
+    shm_size: 512m
     volumes:
       - ./:/workspace
       - minecraft-data:/opt/msm
